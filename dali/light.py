@@ -37,12 +37,14 @@ PLATFORM_SCHEMA = PLATFORM_SCHEMA.extend({
 def setup_platform(hass, config, add_devices, discovery_info=None):
     """Set up the DALI Light platform."""
 
-    from dali.address import Short
+    from dali.address import Broadcast, Short
     from dali.command import YesNoResponse, Response
     import dali.gear.general as gear
     from dali.driver.hasseb import SyncHassebDALIUSBDriverFactory
-    from dali.driver.hasseb import SyncHassebDALIUSBDriver 
+    from dali.driver.hasseb import SyncHassebDALIUSBDriver
     import threading
+    from dali.sequences import Commissioning, QueryDeviceTypes, QueryGroups, SetGroups
+    from dali.exceptions import ResponseError
 
     dali_drivers = SyncHassebDALIUSBDriverFactory() 
 
@@ -52,21 +54,61 @@ def setup_platform(hass, config, add_devices, discovery_info=None):
 
         driver_config = config[CONF_DRIVERS][idx]
 
-        lamps = []
-        for lamp in range(0, driver_config[CONF_MAX_GEARS]):
-            try: # @TODO initialize new gears
-                _LOGGER.debug("Searching for Gear on address <{}>".format(lamp))
-                r = dali_driver.send(gear.QueryControlGearPresent(Short(lamp)))
+        dali_driver.send(gear.Terminate())
+        dali_driver.send(gear.Initialise())
 
-                if isinstance(r, YesNoResponse) and r.value:
-                    _LOGGER.debug("Found lamp!")
-                    lamps.append(Short(lamp))
+        fix_collisions = False
+        first_run = True
 
-            except Exception as e:
-                # This will often mean that the driver wasn't found
-                _LOGGER.error("Error while QueryControlGearPresent: {}".format(e))
-                _LOGGER.error("Hasseb DALI master not found")
-                break
+        while fix_collisions or first_run:
+            _LOGGER.debug("first run = {}, fix collisions = {}".format(first_run, fix_collisions))
+
+            dali_driver.run_sequence(Commissioning())
+            fix_collisions = False
+
+            lamps = []
+            for lamp in range(0, driver_config[CONF_MAX_GEARS]):
+                try:
+                    _LOGGER.debug("Searching for Gear on address <{}>".format(lamp))
+                    r = dali_driver.send(gear.QueryControlGearPresent(Short(lamp)))
+
+                    if isinstance(r, YesNoResponse) and r.value:
+                        _LOGGER.debug("Found lamp!")
+
+                        _LOGGER.debug("Testing for short address collision")
+
+                        # Read serial from memory bank 0
+                        dali_driver.send(gear.DTR1(0x00))
+
+                        for location in range(0x0B, 0x12):
+                            dali_driver.send(gear.DTR0(location))
+                            r = dali_driver.send(gear.ReadMemoryLocation(Short(lamp)))
+
+                            try:
+                                _LOGGER.debug("Byte {}: {}".format(location, r.value))
+
+                            except ResponseError as e:
+                                _LOGGER.warning("Short address collision detected on address {}! \
+                                Offending gears will have their addresses deleted and re-assigned.".format(lamp))
+
+                                dali_driver.send(gear.DTR0(255))
+                                dali_driver.send(gear.SetShortAddress(Short(lamp)))
+
+                                # Run commissioning process one more time
+                                if first_run:
+                                    fix_collisions = True
+
+                                break
+
+                        lamps.append(Short(lamp))
+
+                except Exception as e:
+                    # This will often mean that the driver wasn't found
+                    _LOGGER.error("Error while QueryControlGearPresent: {}".format(e))
+                    _LOGGER.error("Hasseb DALI master not found")
+                    break
+
+            first_run = False
 
         add_devices([DALILight(dali_driver, lock, driver_config[CONF_NAME], l, idx) for l in lamps])
         add_devices([DALIBus(dali_driver, lock, driver_config[CONF_NAME], lamps, config[CONF_MAX_BUSES], idx)])
