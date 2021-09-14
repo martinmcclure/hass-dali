@@ -20,6 +20,7 @@ SUPPORT_DALI = SUPPORT_BRIGHTNESS
 CONF_MAX_GEARS = "max_gears"
 CONF_DRIVERS = "drivers"
 CONF_MAX_BUSES = "max_buses"
+CONF_READDRESS = "readdress"
 
 MAX_RANGE = 64
 MAX_BUSES = 4
@@ -27,6 +28,7 @@ MAX_BUSES = 4
 DRIVER_SCHEMA = vol.Schema({
     vol.Required(CONF_NAME): cv.string,
     vol.Optional(CONF_MAX_GEARS, default=MAX_RANGE): cv.positive_int,
+    vol.Optional(CONF_READDRESS, default=False): cv.boolean,
 })
 
 PLATFORM_SCHEMA = PLATFORM_SCHEMA.extend({
@@ -50,9 +52,10 @@ def setup_platform(hass, config, add_devices, discovery_info=None):
 
     for idx, dali_driver in enumerate(dali_drivers):
         _LOGGER.debug("Found DALI driver")
-        lock = threading.RLock()
+        lock = threading.RLock() # @TODO this ok?
 
         driver_config = config[CONF_DRIVERS][idx]
+        readdress = driver_config[CONF_READDRESS]
 
         dali_driver.send(gear.Terminate())
         dali_driver.send(gear.Initialise())
@@ -63,7 +66,11 @@ def setup_platform(hass, config, add_devices, discovery_info=None):
         while fix_collisions or first_run:
             _LOGGER.debug("first run = {}, fix collisions = {}".format(first_run, fix_collisions))
 
-            dali_driver.run_sequence(Commissioning())
+            if readdress:
+                _LOGGER.warning("readdress is set - all short addresses will be wiped and new ones assigned!")
+
+            dali_driver.run_sequence(Commissioning(readdress=readdress))
+
             fix_collisions = False
 
             lamps = []
@@ -75,6 +82,7 @@ def setup_platform(hass, config, add_devices, discovery_info=None):
                     if isinstance(r, YesNoResponse) and r.value:
                         _LOGGER.debug("Found lamp!")
 
+                        # @TODO skip short addr collision check if readdress?
                         _LOGGER.debug("Testing for short address collision")
 
                         # Read serial from memory bank 0
@@ -102,7 +110,7 @@ def setup_platform(hass, config, add_devices, discovery_info=None):
 
                         lamps.append(Short(lamp))
 
-                except Exception as e:
+                except Exception as e: # @TODO this is not true anymore
                     # This will often mean that the driver wasn't found
                     _LOGGER.error("Error while QueryControlGearPresent: {}".format(e))
                     _LOGGER.error("Hasseb DALI master not found")
