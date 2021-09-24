@@ -1,0 +1,34 @@
+wipe_short_address:
+  name: Wipe short address
+  description: Deletes the short address of the specified DALI gear. Use in case of short address collision. ear will not respond to individual commands until system is restarted (broadcast will still work). Can be used on the bus.
+  target:
+    entity:
+      integration: "dali"
+
+identify_device:
+  name: Identify device
+  description: Triggers a sequence of actions that will allow observers to physically identify the lamp.
+  target:
+    entity:
+      integration: "dali"
+
+change_short_address:
+  name: Change short address
+  description: Changes the short address of the specified DALI gear to the one specified. Gear will not respond to individual commands until system is restarted (broadcast will still work). Can be used on the bus, but will generate a collision.
+  target:
+    entity:
+      integration: "dali"
+  fields:
+    short_address:
+      name: Short address
+      description: New short address to set on the device. Must be an integer between 0 and 63.
+      required: true
+      advanced: false
+      example: "0"
+      default: 0
+      selector:
+        number:
+          mode: box
+          step: 1
+          min: 0
+          max: 63

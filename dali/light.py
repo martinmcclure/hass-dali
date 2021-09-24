@@ -8,6 +8,7 @@ from homeassistant.const import (CONF_NAME, CONF_ID, CONF_DEVICES)
 from homeassistant.components.light import (
     ATTR_BRIGHTNESS, SUPPORT_BRIGHTNESS, LightEntity, PLATFORM_SCHEMA)
 import homeassistant.helpers.config_validation as cv
+from homeassistant.helpers import entity_platform, service
 
 REQUIREMENTS = ['python-dali']
 
@@ -25,6 +26,8 @@ CONF_READDRESS = "readdress"
 MAX_RANGE = 64
 MAX_BUSES = 4
 
+DOMAIN = "dali"
+
 DRIVER_SCHEMA = vol.Schema({
     vol.Required(CONF_NAME): cv.string,
     vol.Optional(CONF_MAX_GEARS, default=MAX_RANGE): cv.positive_int,
@@ -35,6 +38,14 @@ PLATFORM_SCHEMA = PLATFORM_SCHEMA.extend({
     vol.Optional(CONF_MAX_BUSES, default=MAX_BUSES): cv.positive_int,
     vol.Required(CONF_DRIVERS, default=[]): vol.All(cv.ensure_list, [DRIVER_SCHEMA]),
 })
+
+CHANGE_SHORT_ADDRESS_SCHEMA = {
+    vol.Required('short_address'): cv.positive_int
+}
+
+SERVICE_WIPE_SHORT_ADDRESS = "wipe_short_address"
+SERVICE_CHANGE_SHORT_ADDRESS = "change_short_address"
+SERVICE_IDENTIFY_DEVICE = "identify_device"
 
 def commissioning_progress_cb(progress):
     _LOGGER.debug("{}".format(progress))
@@ -48,8 +59,29 @@ def setup_platform(hass, config, add_devices, discovery_info=None):
     from dali.driver.hasseb import SyncHassebDALIUSBDriverFactory
     from dali.driver.hasseb import SyncHassebDALIUSBDriver
     import threading
-    from dali.sequences import Commissioning, QueryDeviceTypes, QueryGroups, SetGroups
+    from dali.sequences import Commissioning
     from dali.exceptions import ResponseError
+
+    # @XXX this doesn't look like it's the proper way to do things - but it works
+    platform = entity_platform.EntityPlatform(hass=hass, logger=_LOGGER, domain="light", platform_name="dali", platform=None, scan_interval=3, entity_namespace="light")
+
+    platform.async_register_entity_service(
+        SERVICE_WIPE_SHORT_ADDRESS,
+        {},
+        func = "wipe_short_address"
+    )
+
+    platform.async_register_entity_service(
+        SERVICE_IDENTIFY_DEVICE,
+        {},
+        func = "identify_device"
+    )
+
+    platform.async_register_entity_service(
+        SERVICE_CHANGE_SHORT_ADDRESS,
+        CHANGE_SHORT_ADDRESS_SCHEMA,
+        func = "change_short_address"
+    )
 
     dali_drivers = SyncHassebDALIUSBDriverFactory() 
 
@@ -252,6 +284,51 @@ class DALILight(LightEntity):
             except MissingResponse as e:
                 self._brightness = None
 
+    def wipe_short_address(self):
+        _LOGGER.warning("Gear {} will have its short address deleted and will no longer respond to commands until next commissioning".format(self.addr))
+        self.change_short_address(255)
+
+    def identify_device(self):
+        import usb
+        from dali.gear.general import IdentifyDevice
+
+        with self.driver_lock:
+            try:
+                cmd = IdentifyDevice(self.addr)
+                r = self.driver.send(cmd)
+            except usb.core.USBError as e:
+                _LOGGER.error("Can't identify_device {}: {}".format(self._name, e))
+
+    def change_short_address(self, short_address):
+        import usb
+        from dali.address import Short
+        from dali.gear.general import SetShortAddress
+        from dali.gear.general import DTR0
+
+        new_address = ((short_address << 1) | 1) if (short_address != 255) else short_address
+
+        # @XXX pair this condition with the one above? what is more readable?
+        if short_address != 255:
+            _LOGGER.warning("Gear {} will change address to: {}".format(self.addr, short_address))
+
+        with self.driver_lock:
+            try:
+                # Put new address in DTR0
+                cmd = DTR0(new_address)
+                r = self.driver.send(cmd)
+
+                # Set DTR0 content as short address
+                cmd = SetShortAddress(self.addr)
+                r = self.driver.send(cmd)
+
+                if (short_address != 255):
+                    self.addr = Short(short_address)
+                else:
+                    self.addr = None
+
+            except Exception as e:
+                _LOGGER.error("Exception: {}", e)
+
 class DALIBus(LightEntity):
     """Representation of a DALI bus."""
 
@@ -400,3 +477,40 @@ class DALIBus(LightEntity):
     def update(self):
         """Fetch update state."""
         self.calculate_bus_state()
+
+    def wipe_short_address(self):
+        _LOGGER.warning("All gears will have its short address deleted and will no longer respond to commands until next commissioning".format(self.addr))
+        self.change_short_address(255)
+
+    def identify_device(self):
+        import usb
+        from dali.gear.general import IdentifyDevice
+
+        with self.driver_lock:
+            try:
+                cmd = IdentifyDevice(self.addr)
+                r = self.driver.send(cmd)
+            except usb.core.USBError as e:
+                _LOGGER.error("Can't identify_device {}: {}".format(self._name, e))
+
+    def change_short_address(self, short_address):
+        import usb
+        from dali.gear.general import SetShortAddress, Initialise, Terminate, DTR0
+
+        new_address = ((short_address << 1) | 1) if (short_address != 255) else short_address
+
+        # @XXX pair this condition with the one above? what is more readable?
+        if short_address != 255:
+            _LOGGER.warning("All gears will change address to: {}".format(short_address))
+
+            try:
+                # Put new address in DTR0
+                cmd = DTR0(new_address)
+                r = self.driver.send(cmd)
+
+                # Set DTR0 content as short address
+                cmd = SetShortAddress(self.addr)
+                r = self.driver.send(cmd)
+
+            except Exception as e:
+                _LOGGER.error("Exception: {}", e)
