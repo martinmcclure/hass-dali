@@ -36,6 +36,9 @@ PLATFORM_SCHEMA = PLATFORM_SCHEMA.extend({
     vol.Required(CONF_DRIVERS, default=[]): vol.All(cv.ensure_list, [DRIVER_SCHEMA]),
 })
 
+def commissioning_progress_cb(progress):
+    _LOGGER.debug("{}".format(progress))
+
 def setup_platform(hass, config, add_devices, discovery_info=None):
     """Set up the DALI Light platform."""
 
@@ -69,7 +72,7 @@ def setup_platform(hass, config, add_devices, discovery_info=None):
             if readdress:
                 _LOGGER.warning("readdress is set - all short addresses will be wiped and new ones assigned!")
 
-            dali_driver.run_sequence(Commissioning(readdress=readdress))
+            dali_driver.run_sequence(Commissioning(readdress=readdress), commissioning_progress_cb)
 
             fix_collisions = False
 
@@ -120,6 +123,8 @@ def setup_platform(hass, config, add_devices, discovery_info=None):
 
         add_devices([DALILight(dali_driver, lock, driver_config[CONF_NAME], l, idx) for l in lamps])
         add_devices([DALIBus(dali_driver, lock, driver_config[CONF_NAME], lamps, config[CONF_MAX_BUSES], idx)])
+
+        dali_driver.send(gear.Terminate())
 
 class DALILight(LightEntity):
     """Representation of an DALI light."""
@@ -191,7 +196,7 @@ class DALILight(LightEntity):
     def turn_on(self, **kwargs):
         """Instruct the light to turn on."""
         from dali.gear.general import DAPC
- 
+
         with self.driver_lock:
             try:
                 self._brightness = kwargs.get(ATTR_BRIGHTNESS, 254)
@@ -361,7 +366,7 @@ class DALIBus(LightEntity):
     def turn_on(self, **kwargs):
         """Instruct the light to turn on."""
         from dali.gear.general import DAPC
- 
+
         with self.driver_lock:
             try:
                 self._brightness = kwargs.get(ATTR_BRIGHTNESS, 254)
