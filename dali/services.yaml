@@ -1,6 +1,6 @@
 wipe_short_address:
   name: Wipe short address
-  description: Deletes the short address of the specified DALI gear. Use in case of short address collision. ear will not respond to individual commands until system is restarted (broadcast will still work). Can be used on the bus.
+  description: Deletes the short address of the specified DALI gear. Use in case of short address collision. Gear will not respond to individual commands until system is restarted (broadcast will still work). Can be used on the bus.
   target:
     entity:
       integration: "dali"
@@ -14,7 +14,7 @@ identify_device:
 
 change_short_address:
   name: Change short address
-  description: Changes the short address of the specified DALI gear to the one specified. Gear will not respond to individual commands until system is restarted (broadcast will still work). Can be used on the bus, but will generate a collision.
+  description: Changes the short address of the specified DALI gear to the one specified. Gear will respond to individual commands, but entity ID and name will not match address until next startup. Can be used on the bus, but will generate a collision.
   target:
     entity:
       integration: "dali"

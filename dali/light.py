@@ -326,6 +326,7 @@ class DALILight(LightEntity):
                 else:
                     self.addr = None
 
+            # @TODO figure out which kind of errors may occur
             except Exception as e:
                 _LOGGER.error("Exception: {}", e)
 
@@ -494,8 +495,7 @@ class DALIBus(LightEntity):
                 _LOGGER.error("Can't identify_device {}: {}".format(self._name, e))
 
     def change_short_address(self, short_address):
-        import usb
-        from dali.gear.general import SetShortAddress, Initialise, Terminate, DTR0
+        from dali.gear.general import SetShortAddress, DTR0
 
         new_address = ((short_address << 1) | 1) if (short_address != 255) else short_address
 
@@ -503,14 +503,15 @@ class DALIBus(LightEntity):
         if short_address != 255:
             _LOGGER.warning("All gears will change address to: {}".format(short_address))
 
-            try:
-                # Put new address in DTR0
-                cmd = DTR0(new_address)
-                r = self.driver.send(cmd)
+        try:
+            # Put new address in DTR0
+            cmd = DTR0(new_address)
+            r = self.driver.send(cmd)
 
-                # Set DTR0 content as short address
-                cmd = SetShortAddress(self.addr)
-                r = self.driver.send(cmd)
+            # Set DTR0 content as short address
+            cmd = SetShortAddress(self.addr)
+            r = self.driver.send(cmd)
 
-            except Exception as e:
-                _LOGGER.error("Exception: {}", e)
+        # @TODO figure out which kind of errors may occur
+        except Exception as e:
+            _LOGGER.error("Exception: {}", e)
