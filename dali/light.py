@@ -47,6 +47,24 @@ SERVICE_WIPE_SHORT_ADDRESS = "wipe_short_address"
 SERVICE_CHANGE_SHORT_ADDRESS = "change_short_address"
 SERVICE_IDENTIFY_DEVICE = "identify_device"
 
+def build_serial(dali_driver, short_addr):
+    from dali.gear.general import ReadMemoryLocation, DTR0, DTR1
+
+    serial_array = []
+
+    # Serial is in locations 0x0B (MSB) through 0x12 (LSB) of memory bank 0
+    for location in range(0x0B, 0x12):
+        dali_driver.send(DTR1(0x00)) # bank 0
+        dali_driver.send(DTR0(location))
+        r = dali_driver.send(ReadMemoryLocation(short_addr))
+
+        serial_array.append(r.value.as_integer)
+
+    serial_int = int.from_bytes(bytes(serial_array), "big")
+
+    _LOGGER.debug("serial: {}".format(serial_int))
+    return serial_int
+
 def commissioning_progress_cb(progress):
     _LOGGER.debug("{}".format(progress))
 
@@ -61,6 +79,12 @@ def setup_platform(hass, config, add_devices, discovery_info=None):
     import threading
     from dali.sequences import Commissioning
     from dali.exceptions import ResponseError
+    from collections import namedtuple
+
+    # Stores a gear's short address and its serial. Used to reduce the number of
+    # I/O operations during setup - if it takes too long, HA may stop the integration
+    # from loading
+    LampSerial = namedtuple('LampSerial', 'lamp serial')
 
     # @XXX this doesn't look like it's the proper way to do things - but it works
     platform = entity_platform.EntityPlatform(hass=hass, logger=_LOGGER, domain="light", platform_name="dali", platform=None, scan_interval=3, entity_namespace="light")
@@ -110,6 +134,8 @@ def setup_platform(hass, config, add_devices, discovery_info=None):
 
             lamps = []
             for lamp in range(0, driver_config[CONF_MAX_GEARS]):
+                serial = 0
+
                 try:
                     _LOGGER.debug("Searching for Gear on address <{}>".format(lamp))
                     r = dali_driver.send(gear.QueryControlGearPresent(Short(lamp)))
@@ -120,30 +146,21 @@ def setup_platform(hass, config, add_devices, discovery_info=None):
                         # @TODO skip short addr collision check if readdress?
                         _LOGGER.debug("Testing for short address collision")
 
-                        # Read serial from memory bank 0
-                        dali_driver.send(gear.DTR1(0x00))
+                        try:
+                            serial = build_serial(dali_driver, Short(lamp)) # store in tuple or smth
 
-                        for location in range(0x0B, 0x12):
-                            dali_driver.send(gear.DTR0(location))
-                            r = dali_driver.send(gear.ReadMemoryLocation(Short(lamp)))
+                        except ResponseError as e:
+                            _LOGGER.warning("Short address collision detected on address {}! \
+                            Offending gears will have their addresses deleted and re-assigned.".format(lamp))
 
-                            try:
-                                _LOGGER.debug("Byte {}: {}".format(location, r.value))
+                            dali_driver.send(gear.DTR0(255))
+                            dali_driver.send(gear.SetShortAddress(Short(lamp)))
 
-                            except ResponseError as e:
-                                _LOGGER.warning("Short address collision detected on address {}! \
-                                Offending gears will have their addresses deleted and re-assigned.".format(lamp))
+                            # Run commissioning process one more time
+                            if first_run:
+                                fix_collisions = True
 
-                                dali_driver.send(gear.DTR0(255))
-                                dali_driver.send(gear.SetShortAddress(Short(lamp)))
-
-                                # Run commissioning process one more time
-                                if first_run:
-                                    fix_collisions = True
-
-                                break
-
-                        lamps.append(Short(lamp))
+                        lamps.append(LampSerial(Short(lamp), serial))
 
                 except Exception as e: # @TODO this is not true anymore
                     # This will often mean that the driver wasn't found
@@ -153,30 +170,29 @@ def setup_platform(hass, config, add_devices, discovery_info=None):
 
             first_run = False
 
-        add_devices([DALILight(dali_driver, lock, driver_config[CONF_NAME], l, idx) for l in lamps])
-        add_devices([DALIBus(dali_driver, lock, driver_config[CONF_NAME], lamps, config[CONF_MAX_BUSES], idx)])
+        add_devices([DALILight(dali_driver, lock, driver_config[CONF_NAME], l.lamp, idx, l.serial) for l in lamps])
+        add_devices([DALIBus(dali_driver, lock, driver_config[CONF_NAME], [l.lamp for l in lamps], config[CONF_MAX_BUSES], idx)])
 
         dali_driver.send(gear.Terminate())
 
 class DALILight(LightEntity):
     """Representation of an DALI light."""
 
-    def __init__(self, driver, driver_lock, controller_name, ballast, bus_index):
+    def __init__(self, driver, driver_lock, controller_name, ballast, bus_index, serial):
         from dali.gear.general import QueryActualLevel
         from dali.command import ResponseError, MissingResponse
 
         """Initialize a DALI light."""
         self._brightness = 0
         self._state = False
-        self._name = "{}_{}".format(controller_name, ballast.address)
+        self._name = "{} {}".format(controller_name, ballast.address)
         self.attributes = {"short_address": ballast.address}
-        
+
         self.driver = driver
         self.driver_lock = driver_lock
         self.addr = ballast
 
-        # A range of MAX_RANGE unique lamp IDs is allocated for each bus
-        self._unique_id = (MAX_RANGE * bus_index) + self.addr.address
+        self._unique_id = serial
 
         try:
             with self.driver_lock:
