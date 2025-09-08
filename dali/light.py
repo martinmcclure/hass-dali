@@ -9,6 +9,7 @@ from homeassistant.components.light import (
     ATTR_BRIGHTNESS, SUPPORT_BRIGHTNESS, LightEntity, PLATFORM_SCHEMA)
 import homeassistant.helpers.config_validation as cv
 from homeassistant.helpers import entity_platform, service
+from datetime import timedelta
 
 REQUIREMENTS = ['python-dali']
 
@@ -87,24 +88,25 @@ def setup_platform(hass, config, add_devices, discovery_info=None):
     LampSerial = namedtuple('LampSerial', 'lamp serial')
 
     # @XXX this doesn't look like it's the proper way to do things - but it works
-    platform = entity_platform.EntityPlatform(hass=hass, logger=_LOGGER, domain="light", platform_name="dali", platform=None, scan_interval=3, entity_namespace="light")
+    platform = entity_platform.EntityPlatform(hass=hass, logger=_LOGGER, domain="light", platform_name="dali", platform=None, scan_interval=timedelta(seconds=3), entity_namespace="light")
 
-    platform.async_register_entity_service(
+    hass.services.register(
+        DOMAIN,
         SERVICE_WIPE_SHORT_ADDRESS,
         {},
-        func = "wipe_short_address"
     )
 
-    platform.async_register_entity_service(
+    hass.services.register(
+        DOMAIN,
         SERVICE_IDENTIFY_DEVICE,
         {},
-        func = "identify_device"
     )
 
-    platform.async_register_entity_service(
+    hass.services.register(
+        DOMAIN,
         SERVICE_CHANGE_SHORT_ADDRESS,
+        {},
         CHANGE_SHORT_ADDRESS_SCHEMA,
-        func = "change_short_address"
     )
 
     dali_drivers = SyncHassebDALIUSBDriverFactory() 
@@ -112,7 +114,6 @@ def setup_platform(hass, config, add_devices, discovery_info=None):
     for idx, dali_driver in enumerate(dali_drivers):
         _LOGGER.debug("Found DALI driver")
         lock = threading.RLock() # @TODO this ok?
-
         driver_config = config[CONF_DRIVERS][idx]
         readdress = driver_config[CONF_READDRESS]
 
