@@ -269,7 +269,7 @@ class DALILight(LightEntity):
                 r = self.driver.send(cmd)
                 self._state = False 
             except usb.core.USBError as e:
-                _LOGGER.error("Can't turn_on {}: {}".format(self._name, e))
+                _LOGGER.error("Can't turn_off {}: {}".format(self._name, e))
         self.schedule_update_ha_state()
 
     @property
@@ -460,7 +460,7 @@ class DALIBus(LightEntity):
         return SUPPORT_DALI
 
     def turn_on(self, **kwargs):
-        """Instruct the light to turn on."""
+        """Instruct all lights on bus to turn on."""
         from dali.gear.general import DAPC
 
         with self.driver_lock:
@@ -476,7 +476,7 @@ class DALIBus(LightEntity):
         self.schedule_update_ha_state()
 
     def turn_off(self, **kwargs):
-        """Instruct the light to turn off."""
+        """Instruct all lights on the bus to turn off."""
         from dali.gear.general import Off 
 
         with self.driver_lock:
@@ -498,7 +498,7 @@ class DALIBus(LightEntity):
         self.calculate_bus_state()
 
     def wipe_short_address(self):
-        _LOGGER.warning("All gears will have its short address deleted and will no longer respond to commands until next commissioning".format(self.addr))
+        _LOGGER.warning("All gears will have their short address deleted and will no longer respond to commands until next commissioning".format(self.addr))
         self.change_short_address(255)
 
     def identify_device(self):
