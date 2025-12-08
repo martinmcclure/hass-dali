@@ -6,7 +6,7 @@ import logging
 import voluptuous as vol
 from homeassistant.const import (CONF_NAME, CONF_ID, CONF_DEVICES)
 from homeassistant.components.light import (
-    ATTR_BRIGHTNESS, SUPPORT_BRIGHTNESS, LightEntity, PLATFORM_SCHEMA)
+    ATTR_BRIGHTNESS, ColorMode, LightEntity, PLATFORM_SCHEMA)
 import homeassistant.helpers.config_validation as cv
 from homeassistant.helpers import entity_platform, service
 from datetime import timedelta
@@ -17,7 +17,7 @@ REQUIREMENTS = ['python-dali']
 _LOGGER = logging.getLogger(__name__)
 #_LOGGER.setLevel(logging.DEBUG)
 
-SUPPORT_DALI = SUPPORT_BRIGHTNESS
+# SUPPORT_DALI = SUPPORT_BRIGHTNESS
 
 CONF_MAX_GEARS = "max_gears"
 CONF_DRIVERS = "drivers"
@@ -179,6 +179,7 @@ def setup_platform(hass, config, add_devices, discovery_info=None):
 class DALILight(LightEntity):
     """Representation of an DALI light."""
 
+    _attr_supported_color_modes = {ColorMode.BRIGHTNESS}
     def __init__(self, driver, driver_lock, controller_name, ballast, bus_index, serial):
         from dali.gear.general import QueryActualLevel
         from dali.command import ResponseError, MissingResponse
@@ -240,7 +241,7 @@ class DALILight(LightEntity):
     @property
     def supported_features(self):
         """Flag supported features."""
-        return SUPPORT_DALI
+        return supported_color_modes
 
     def turn_on(self, **kwargs):
         """Instruct the light to turn on."""
